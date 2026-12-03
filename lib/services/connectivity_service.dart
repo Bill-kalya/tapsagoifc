@@ -15,9 +15,9 @@ class ConnectivityService with ChangeNotifier {
 
   Future<void> _init() async {
     try {
-      // Check initial connectivity (still returns a single result)
-      final result = await _connectivity.checkConnectivity();
-      _updateStatus([result]); // wrap in a list to match new function signature
+      // Check initial connectivity (returns a list of active connection types)
+      final results = await _connectivity.checkConnectivity();
+      _updateStatus(results);
 
       // Subscribe to changes
       _subscription = _connectivity.onConnectivityChanged.listen(_updateStatus);
@@ -39,8 +39,8 @@ class ConnectivityService with ChangeNotifier {
 
   Future<bool> checkConnection() async {
     try {
-      final result = await _connectivity.checkConnectivity();
-      return result != ConnectivityResult.none;
+      final results = await _connectivity.checkConnectivity();
+      return results.any((r) => r != ConnectivityResult.none);
     } catch (e) {
       debugPrint('Connection check failed: $e');
       return false;

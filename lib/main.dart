@@ -1,13 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
 import 'package:workmanager/workmanager.dart';
 import 'app.dart';
+import 'firebase_options.dart';
 import 'services/auth_service.dart';
 import 'services/firestore_service.dart';
 import 'services/cache_service.dart';
 import 'services/connectivity_service.dart';
 
+@pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) {
     // Background sync tasks
@@ -25,22 +28,23 @@ void callbackDispatcher() {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   await CacheService.init();
   await CacheService.preloadEssentialData();
 
-  // Initialize background tasks
-  Workmanager().initialize(
-    callbackDispatcher,
-    isInDebugMode: false,
-  );
-
-  // Register periodic background tasks
-  Workmanager().registerPeriodicTask(
-    "1",
-    "cache_cleanup",
-    frequency: const Duration(hours: 24),
-  );
+  // Background tasks only exist on Android/iOS (not web or desktop)
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    await Workmanager().initialize(callbackDispatcher);
+    await Workmanager().registerPeriodicTask(
+      "1",
+      "cache_cleanup",
+      frequency: const Duration(hours: 24),
+    );
+  }
 
   runApp(MyApp());
 }
@@ -74,21 +78,6 @@ class MyApp extends StatelessWidget {
         ),
         home: App(),
         debugShowCheckedModeBanner: false,
-        // PWA configuration
-        builder: (context, child) {
-          return Banner(
-            location: BannerLocation.topStart,
-            message: "PWA",
-            color: Colors.green.withOpacity(0.6),
-            textStyle: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 12.0,
-              letterSpacing: 1.0,
-            ),
-            textDirection: TextDirection.ltr,
-            child: child!,
-          );
-        },
       ),
     );
   }

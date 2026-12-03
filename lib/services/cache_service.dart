@@ -1,5 +1,5 @@
 import 'package:hive/hive.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 class CacheService {
   static const String CACHE_BOX_NAME = 'tapsagoi_cache_v1';
@@ -12,8 +12,8 @@ class CacheService {
   ];
 
   static Future<void> init() async {
-    final appDocumentDir = await getApplicationDocumentsDirectory();
-    Hive.init(appDocumentDir.path);
+    // initFlutter works on every platform, including web (uses IndexedDB there)
+    await Hive.initFlutter();
     await Hive.openBox(CACHE_BOX_NAME);
   }
 
