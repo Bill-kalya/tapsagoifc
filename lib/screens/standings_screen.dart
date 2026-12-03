@@ -1,515 +1,247 @@
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
 import '../services/auth_service.dart';
-import '../services/firestore_service.dart';
 import '../services/connectivity_service.dart';
-import '../services/offline_service.dart';
+import '../services/firestore_service.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
 
-class StandingsScreen extends StatefulWidget {
-  @override
-  _StandingsScreenState createState() => _StandingsScreenState();
-}
+class StandingsScreen extends StatelessWidget {
+  const StandingsScreen({super.key});
 
-class _StandingsScreenState extends State<StandingsScreen> {
-  final List<TextEditingController> _teamControllers = [];
-  final List<TextEditingController> _playedControllers = [];
-  final List<TextEditingController> _wonControllers = [];
-  final List<TextEditingController> _drawnControllers = [];
-  final List<TextEditingController> _lostControllers = [];
-  final List<TextEditingController> _goalsForControllers = [];
-  final List<TextEditingController> _goalsAgainstControllers = [];
+  static const _numbers = [('w', 'Won'), ('d', 'Drawn'), ('l', 'Lost'), ('gf', 'Goals for'), ('ga', 'Goals against')];
 
-  @override
-  void dispose() {
-    for (final controller in _teamControllers) {
-      controller.dispose();
-    }
-    for (final controller in _playedControllers) {
-      controller.dispose();
-    }
-    for (final controller in _wonControllers) {
-      controller.dispose();
-    }
-    for (final controller in _drawnControllers) {
-      controller.dispose();
-    }
-    for (final controller in _lostControllers) {
-      controller.dispose();
-    }
-    for (final controller in _goalsForControllers) {
-      controller.dispose();
-    }
-    for (final controller in _goalsAgainstControllers) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
+  void _openEditor(BuildContext context, {String? id, Map<String, dynamic>? data}) {
+    final db = Provider.of<FirestoreService>(context, listen: false);
+    final team = TextEditingController(text: data?['team']?.toString() ?? '');
+    final nums = {
+      for (final (key, _) in _numbers) key: TextEditingController(text: '${data?[key] ?? 0}'),
+    };
 
-  void _initializeControllers(int length) {
-    while (_teamControllers.length < length) {
-      _teamControllers.add(TextEditingController());
-      _playedControllers.add(TextEditingController());
-      _wonControllers.add(TextEditingController());
-      _drawnControllers.add(TextEditingController());
-      _lostControllers.add(TextEditingController());
-      _goalsForControllers.add(TextEditingController());
-      _goalsAgainstControllers.add(TextEditingController());
-    }
+    showFormDialog(
+      context: context,
+      title: id == null ? 'Add team' : 'Update ${data?['team']}',
+      submitLabel: id == null ? 'Add team' : 'Save',
+      fields: (setState) => [
+        TextFormField(
+          controller: team,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Team name', prefixIcon: Icon(Icons.shield_outlined)),
+          validator: (v) => requiredField(v, 'a team name'),
+        ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 12,
+          children: [
+            for (final (key, label) in _numbers)
+              SizedBox(
+                width: 120,
+                child: TextFormField(
+                  controller: nums[key],
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(labelText: label),
+                  validator: (v) => requiredField(v, 'a number'),
+                ),
+              ),
+          ],
+        ),
+        const Text('Matches played, goal difference and points are worked out for you.',
+            style: TextStyle(color: Palette.muted, fontSize: 13)),
+        if (id != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Palette.red),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Remove team from table'),
+              onPressed: () async {
+                if (await confirmDelete(context,
+                    title: 'Remove ${data?['team']}?', message: 'The team and its record leave the table.')) {
+                  await db.deleteTeam(id);
+                  if (context.mounted) Navigator.pop(context);
+                }
+              },
+            ),
+          ),
+      ],
+      onSubmit: () async {
+        int n(String k) => int.parse(nums[k]!.text);
+        final w = n('w'), d = n('d'), l = n('l'), gf = n('gf'), ga = n('ga');
+        await db.saveTeam(id, {
+          'team': team.text.trim(),
+          'mp': w + d + l,
+          'w': w,
+          'd': d,
+          'l': l,
+          'gf': gf,
+          'ga': ga,
+          'gd': gf - ga,
+          'points': w * 3 + d,
+        });
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final authService = Provider.of<AuthService>(context);
-    final firestoreService = Provider.of<FirestoreService>(context);
-    final connectivity = Provider.of<ConnectivityService>(context);
+    final auth = Provider.of<AuthService>(context);
+    final db = Provider.of<FirestoreService>(context, listen: false);
+    final online = Provider.of<ConnectivityService>(context).isOnline;
+    final canEdit = auth.isAdmin && online;
 
-    return Padding(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        children: [
-          // Header
-          Card(
-            elevation: 2,
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Icon(Icons.leaderboard, color: Colors.green, size: 32),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'League Standings',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Current tournament rankings',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (authService.isAdmin && connectivity.isOnline)
-                    ElevatedButton.icon(
-                      onPressed: _addTeam,
-                      icon: Icon(Icons.add),
-                      label: Text('Add Team'),
-                    ),
-                ],
-              ),
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db.club(),
+      builder: (context, clubSnap) {
+        final clubName = (clubSnap.data?.data()?['name'] ?? '').toString().toLowerCase();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PageHeader(
+              title: 'League table',
+              subtitle: canEdit ? 'Tap a team to update its record.' : 'Three points for a win, one for a draw.',
+              action: canEdit
+                  ? FilledButton.icon(
+                      onPressed: () => _openEditor(context),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add team'),
+                    )
+                  : null,
             ),
-          ),
-
-          // Offline Indicator
-          if (!connectivity.isOnline) ...[
-            SizedBox(height: 8),
-            Container(
-              padding: EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.wifi_off, size: 16, color: Colors.orange),
-                  SizedBox(width: 8),
-                  Text('Viewing cached standings',
-                      style: TextStyle(color: Colors.orange.shade800)),
-                ],
+            Expanded(
+              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: db.standings(),
+                builder: (context, snap) {
+                  if (snap.hasError) return ErrorState(error: snap.error!, what: 'the table');
+                  if (!snap.hasData) return const Loading();
+                  final docs = snap.data!.docs.toList()..sort((a, b) => compareStandings(a.data(), b.data()));
+                  if (docs.isEmpty) {
+                    return EmptyState(
+                      icon: Icons.leaderboard_outlined,
+                      title: 'The table is empty',
+                      message: canEdit
+                          ? 'Add the teams in your league to start the table.'
+                          : 'The table appears once the club adds the league\'s teams.',
+                      action: canEdit
+                          ? FilledButton(onPressed: () => _openEditor(context), child: const Text('Add team'))
+                          : null,
+                    );
+                  }
+                  return SingleChildScrollView(
+                    padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+                    child: Panel(
+                      padding: EdgeInsets.zero,
+                      child: LayoutBuilder(builder: (context, c) {
+                        return _Table(
+                          rows: docs,
+                          clubName: clubName,
+                          compact: c.maxWidth < 560,
+                          onTap: canEdit ? (d) => _openEditor(context, id: d.id, data: d.data()) : null,
+                        );
+                      }),
+                    ),
+                  );
+                },
               ),
             ),
           ],
+        );
+      },
+    );
+  }
+}
 
-          // Standings Table
-          SizedBox(height: 16),
-          Expanded(
-            child: StreamBuilder(
-              stream: OfflineService.getCachedOrLiveStream(
-                'standings',
-                query: firestoreService.getStandingsQuery(),
-                context: context,
-              ),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.error, size: 64, color: Colors.red),
-                        SizedBox(height: 16),
-                        Text('Error loading standings'),
-                      ],
-                    ),
-                  );
-                }
+class _Table extends StatelessWidget {
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> rows;
+  final String clubName;
+  final void Function(QueryDocumentSnapshot<Map<String, dynamic>>)? onTap;
 
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    connectivity.isOnline) {
-                  return Center(child: CircularProgressIndicator());
-                }
+  final bool compact;
 
-                final standings = snapshot.data?.docs ?? [];
+  const _Table({required this.rows, required this.clubName, required this.compact, this.onTap});
 
-                if (standings.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.leaderboard, size: 64, color: Colors.grey),
-                        SizedBox(height: 16),
-                        Text(
-                          'No standings data available',
-                          style: TextStyle(fontSize: 16, color: Colors.grey),
-                        ),
-                        if (authService.isAdmin && connectivity.isOnline)
-                          ElevatedButton(
-                            onPressed: _addTeam,
-                            child: Text('Add First Team'),
-                          ),
-                      ],
-                    ),
-                  );
-                }
+  // Phones drop goals for/against so points always stay on screen.
+  List<String> get _cols => compact ? ['MP', 'W', 'D', 'L', 'GD'] : ['MP', 'W', 'D', 'L', 'GF', 'GA', 'GD'];
+  List<String> get _keys => compact ? ['mp', 'w', 'd', 'l', 'gd'] : ['mp', 'w', 'd', 'l', 'gf', 'ga', 'gd'];
+  double get _colW => compact ? 32 : 44;
 
-                // Sort standings by points, then goal difference, then goals for
-                standings.sort((a, b) {
-                  final aData = a.data() as Map<String, dynamic>;
-                  final bData = b.data() as Map<String, dynamic>;
+  @override
+  Widget build(BuildContext context) {
+    const head = TextStyle(color: Palette.muted, fontSize: 13, fontWeight: FontWeight.w600);
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(compact ? 16 : 20, 14, compact ? 14 : 20, 10),
+          child: Row(
+            children: [
+              SizedBox(width: compact ? 30 : 36, child: const Text('Pos', style: head)),
+              const Expanded(child: Text('Team', style: head)),
+              for (final c in _cols) SizedBox(width: _colW, child: Text(c, style: head, textAlign: TextAlign.center)),
+              SizedBox(width: compact ? 40 : 56, child: const Text('Pts', style: head, textAlign: TextAlign.right)),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        for (var i = 0; i < rows.length; i++) _row(rows[i], i),
+      ],
+    );
+  }
 
-                  final aPoints = aData['points'] ?? 0;
-                  final bPoints = bData['points'] ?? 0;
-                  if (bPoints != aPoints) return bPoints.compareTo(aPoints);
+  Widget _row(QueryDocumentSnapshot<Map<String, dynamic>> doc, int i) {
+    final d = doc.data();
+    final team = (d['team'] ?? '').toString();
+    final ours = team.toLowerCase() == clubName && clubName.isNotEmpty;
+    final leader = i == 0;
+    final gd = (d['gd'] as num?)?.toInt() ?? 0;
 
-                  final aGD = aData['gd'] ?? 0;
-                  final bGD = bData['gd'] ?? 0;
-                  if (bGD != aGD) return bGD.compareTo(aGD);
-
-                  final aGF = aData['gf'] ?? 0;
-                  final bGF = bData['gf'] ?? 0;
-                  return bGF.compareTo(aGF);
-                });
-
-                _initializeControllers(standings.length);
-
-                return Column(
-                  children: [
-                    // Table Header
-                    _buildTableHeader(),
-                    SizedBox(height: 8),
-
-                    // Table Content
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: standings.length,
-                        itemBuilder: (context, index) {
-                          final standing = standings[index];
-                          final data = standing.data() as Map<String, dynamic>;
-
-                          return _buildTeamRow(
-                            data,
-                            standing.id,
-                            index + 1,
-                            authService.isAdmin,
-                            connectivity.isOnline,
-                            firestoreService,
-                          );
-                        },
-                      ),
-                    ),
-
-                    // Save Button for Admin
-                    if (authService.isAdmin && connectivity.isOnline) ...[
-                      SizedBox(height: 16),
-                      ElevatedButton.icon(
-                        onPressed: () =>
-                            _saveStandings(standings, firestoreService),
-                        icon: Icon(Icons.save),
-                        label: Text('Save Standings'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green,
-                          foregroundColor: Colors.white,
-                          minimumSize: Size(double.infinity, 50),
-                        ),
-                      ),
-                    ],
-                  ],
-                );
-              },
+    return Material(
+      color: ours ? const Color(0x221B5FD1) : Colors.transparent,
+      child: InkWell(
+        onTap: onTap == null ? null : () => onTap!(doc),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: leader ? Palette.gold : Colors.transparent, width: 4),
+              bottom: i == rows.length - 1 ? BorderSide.none : const BorderSide(color: Palette.line),
             ),
           ),
-        ],
+          padding: EdgeInsets.fromLTRB(compact ? 12 : 16, 14, compact ? 14 : 20, 14),
+          child: Row(
+            children: [
+              SizedBox(width: compact ? 30 : 36, child: Text('${i + 1}', style: display(20, color: Palette.muted))),
+              Expanded(
+                child: Text(team,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: ours ? FontWeight.w700 : FontWeight.w500)),
+              ),
+              for (final k in _keys)
+                SizedBox(
+                  width: _colW,
+                  child: Text(
+                    k == 'gd' && gd > 0 ? '+$gd' : '${d[k] ?? 0}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: k == 'gd'
+                          ? (gd > 0
+                              ? Palette.pitch
+                              : gd < 0
+                                  ? Palette.red
+                                  : Palette.muted)
+                          : Palette.night,
+                    ),
+                  ),
+                ),
+              SizedBox(
+                  width: compact ? 40 : 56,
+                  child: Text('${d['points'] ?? 0}', textAlign: TextAlign.right, style: display(22))),
+            ],
+          ),
+        ),
       ),
     );
-  }
-
-  Widget _buildTableHeader() {
-    return Container(
-      padding: EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.green,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          SizedBox(width: 40, child: Text('#', style: _headerTextStyle())),
-          Expanded(flex: 2, child: Text('Team', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('MP', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('W', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('D', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('L', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('GF', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('GA', style: _headerTextStyle())),
-          SizedBox(width: 30, child: Text('GD', style: _headerTextStyle())),
-          SizedBox(width: 40, child: Text('Pts', style: _headerTextStyle())),
-          SizedBox(width: 40, child: Text('', style: _headerTextStyle())),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTeamRow(
-    Map<String, dynamic> data,
-    String docId,
-    int position,
-    bool isAdmin,
-    bool isOnline,
-    FirestoreService firestoreService,
-  ) {
-    final index = position - 1;
-
-    // Initialize controllers with current data
-    _teamControllers[index].text = data['team'] ?? '';
-    _playedControllers[index].text = (data['mp'] ?? 0).toString();
-    _wonControllers[index].text = (data['w'] ?? 0).toString();
-    _drawnControllers[index].text = (data['d'] ?? 0).toString();
-    _lostControllers[index].text = (data['l'] ?? 0).toString();
-    _goalsForControllers[index].text = (data['gf'] ?? 0).toString();
-    _goalsAgainstControllers[index].text = (data['ga'] ?? 0).toString();
-
-    final mp = data['mp'] ?? 0;
-    final points = data['points'] ?? 0;
-    final gd = data['gd'] ?? 0;
-
-    return Container(
-      padding: EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: position % 2 == 0 ? Colors.grey.shade50 : Colors.white,
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-      ),
-      child: Row(
-        children: [
-          SizedBox(width: 40, child: Text('$position', style: _rowTextStyle())),
-          Expanded(
-            flex: 2,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _teamControllers[index],
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                  )
-                : Text(data['team'] ?? '', style: _rowTextStyle()),
-          ),
-          SizedBox(width: 30, child: Text('$mp', style: _rowTextStyle())),
-          SizedBox(
-            width: 30,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _wonControllers[index],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                    onChanged: (_) => _recalculateRow(index),
-                  )
-                : Text('${data['w'] ?? 0}', style: _rowTextStyle()),
-          ),
-          SizedBox(
-            width: 30,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _drawnControllers[index],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                    onChanged: (_) => _recalculateRow(index),
-                  )
-                : Text('${data['d'] ?? 0}', style: _rowTextStyle()),
-          ),
-          SizedBox(
-            width: 30,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _lostControllers[index],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                    onChanged: (_) => _recalculateRow(index),
-                  )
-                : Text('${data['l'] ?? 0}', style: _rowTextStyle()),
-          ),
-          SizedBox(
-            width: 30,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _goalsForControllers[index],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                    onChanged: (_) => _recalculateRow(index),
-                  )
-                : Text('${data['gf'] ?? 0}', style: _rowTextStyle()),
-          ),
-          SizedBox(
-            width: 30,
-            child: isAdmin && isOnline
-                ? TextField(
-                    controller: _goalsAgainstControllers[index],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.all(8),
-                    ),
-                    style: _rowTextStyle(),
-                    onChanged: (_) => _recalculateRow(index),
-                  )
-                : Text('${data['ga'] ?? 0}', style: _rowTextStyle()),
-          ),
-          SizedBox(width: 30, child: Text('$gd', style: _rowTextStyle())),
-          SizedBox(
-              width: 40,
-              child: Text('$points',
-                  style: _rowTextStyle(fontWeight: FontWeight.bold))),
-          SizedBox(
-            width: 40,
-            child: isAdmin && isOnline
-                ? IconButton(
-                    icon: Icon(Icons.delete, color: Colors.red, size: 18),
-                    onPressed: () => _deleteTeam(docId, firestoreService),
-                  )
-                : SizedBox(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  TextStyle _headerTextStyle() {
-    return TextStyle(
-      color: Colors.white,
-      fontWeight: FontWeight.bold,
-      fontSize: 12,
-    );
-  }
-
-  TextStyle _rowTextStyle({FontWeight fontWeight = FontWeight.normal}) {
-    return TextStyle(
-      fontSize: 12,
-      fontWeight: fontWeight,
-    );
-  }
-
-  void _recalculateRow(int index) {
-    // This would recalculate MP, GD, and Points in real-time
-    // Implementation would update the displayed values
-  }
-
-  void _addTeam() {
-    // Implementation for adding a new team
-  }
-
-  Future<void> _saveStandings(List<QueryDocumentSnapshot<Object?>> standings,
-      FirestoreService firestoreService) async {
-    try {
-      for (int i = 0; i < standings.length; i++) {
-        final standing = standings[i];
-        final team = _teamControllers[i].text.trim();
-
-        if (team.isNotEmpty) {
-          final w = int.tryParse(_wonControllers[i].text) ?? 0;
-          final d = int.tryParse(_drawnControllers[i].text) ?? 0;
-          final l = int.tryParse(_lostControllers[i].text) ?? 0;
-          final gf = int.tryParse(_goalsForControllers[i].text) ?? 0;
-          final ga = int.tryParse(_goalsAgainstControllers[i].text) ?? 0;
-
-          final mp = w + d + l;
-          final gd = gf - ga;
-          final points = (w * 3) + d;
-
-          await firestoreService.updateStandings(standing.id, {
-            'team': team,
-            'mp': mp,
-            'w': w,
-            'd': d,
-            'l': l,
-            'gf': gf,
-            'ga': ga,
-            'gd': gd,
-            'points': points,
-          });
-        }
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('✅ Standings updated successfully!')),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to save standings: ${e.toString()}')),
-      );
-    }
-  }
-
-  Future<void> _deleteTeam(
-      String docId, FirestoreService firestoreService) async {
-    final shouldDelete = await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete Team'),
-        content:
-            Text('Are you sure you want to delete this team from standings?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Delete', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldDelete == true) {
-      await firestoreService.deleteStanding(docId);
-    }
   }
 }

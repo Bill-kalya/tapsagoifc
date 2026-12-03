@@ -1,55 +1,30 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:workmanager/workmanager.dart';
+
 import 'app.dart';
 import 'firebase_options.dart';
 import 'services/auth_service.dart';
-import 'services/firestore_service.dart';
-import 'services/cache_service.dart';
 import 'services/connectivity_service.dart';
+import 'services/firestore_service.dart';
+import 'theme.dart';
+import 'widgets/glass.dart';
 
-@pragma('vm:entry-point')
-void callbackDispatcher() {
-  Workmanager().executeTask((task, inputData) {
-    // Background sync tasks
-    switch (task) {
-      case 'cache_cleanup':
-        CacheService.clearCache();
-        break;
-      case 'data_refresh':
-      // Refresh essential data in background
-        break;
-    }
-    return Future.value(true);
-  });
-}
-
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  await CacheService.init();
-  await CacheService.preloadEssentialData();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // Background tasks only exist on Android/iOS (not web or desktop)
-  if (!kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS)) {
-    await Workmanager().initialize(callbackDispatcher);
-    await Workmanager().registerPeriodicTask(
-      "1",
-      "cache_cleanup",
-      frequency: const Duration(hours: 24),
-    );
-  }
+  // Firestore keeps a local copy of everything it has loaded, so pages still
+  // show the last data when the device goes offline.
+  FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true);
 
-  runApp(MyApp());
+  runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
@@ -60,24 +35,14 @@ class MyApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'Tapsagoi FC',
-        theme: ThemeData(
-          primarySwatch: Colors.blue,
-          primaryColor: Color(0xFF007BFF),
-          colorScheme: ColorScheme.light(
-            primary: Color(0xFF007BFF),
-            secondary: Colors.green,
-          ),
-          fontFamily: 'Arial',
-          appBarTheme: AppBarTheme(
-            backgroundColor: Color(0xFF007BFF),
-            elevation: 0,
-            centerTitle: true,
-          ),
-          // PWA-specific theming
-          useMaterial3: true,
-        ),
-        home: App(),
+        theme: buildTheme(),
+        home: const App(),
         debugShowCheckedModeBanner: false,
+        // One background behind every screen; pages float on top of it.
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [const AppBackground(), if (child != null) child],
+        ),
       ),
     );
   }

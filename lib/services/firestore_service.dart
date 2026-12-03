@@ -1,112 +1,74 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+/// All reads and writes to Firestore. Firestore's own offline cache keeps
+/// the last data available when the device has no connection.
 class FirestoreService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  // Chat methods
-  Stream<QuerySnapshot> getChatMessages() {
-    return _firestore
-        .collection('chat')
-        .orderBy('ts', descending: false)
-        .snapshots();
+  // Club profile: name, motto, story, values, contacts, social links.
+  Stream<DocumentSnapshot<Map<String, dynamic>>> club() => _db.collection('club').doc('info').snapshots();
+
+  // Chat
+  Stream<QuerySnapshot<Map<String, dynamic>>> chat() =>
+      _db.collection('chat').orderBy('ts').limitToLast(200).snapshots();
+
+  Future<void> sendMessage(String text, String fromUid, String fromEmail) => _db.collection('chat').add({
+        'text': text,
+        'fromUid': fromUid,
+        'fromEmail': fromEmail,
+        'ts': FieldValue.serverTimestamp(),
+      });
+
+  Future<void> deleteMessage(String id) => _db.collection('chat').doc(id).delete();
+
+  // Players and officials share the same shape; only the label field differs.
+  Stream<QuerySnapshot<Map<String, dynamic>>> people(String collection) =>
+      _db.collection(collection).orderBy('name').snapshots();
+
+  Future<bool> isRegistered(String collection, String email) async {
+    final snap = await _db.collection(collection).where('email', isEqualTo: email).limit(1).get();
+    return snap.docs.isNotEmpty;
   }
 
-  Future<void> sendMessage(String text, String fromUid, String fromEmail) {
-    return _firestore.collection('chat').add({
-      'text': text,
-      'fromUid': fromUid,
-      'fromEmail': fromEmail,
-      'ts': FieldValue.serverTimestamp(),
-    });
-  }
+  Future<void> addPerson(String collection, Map<String, dynamic> data) =>
+      _db.collection(collection).add({...data, 'createdAt': FieldValue.serverTimestamp()});
 
-  Future<void> deleteMessage(String messageId) {
-    return _firestore.collection('chat').doc(messageId).delete();
-  }
+  Future<void> deletePerson(String collection, String id) => _db.collection(collection).doc(id).delete();
 
-  // Players methods
-  Stream<QuerySnapshot> getPlayers() {
-    return _firestore.collection('players').orderBy('position').snapshots();
-  }
+  // Fixtures, soonest first.
+  Stream<QuerySnapshot<Map<String, dynamic>>> fixtures() => _db.collection('fixtures').orderBy('kickoff').snapshots();
 
-  Future<bool> isPlayerRegistered(String email) async {
-    final snapshot = await _firestore
-        .collection('players')
-        .where('email', isEqualTo: email)
-        .get();
-    return snapshot.docs.isNotEmpty;
-  }
+  Future<void> addFixture(Map<String, dynamic> data) => _db.collection('fixtures').add(data);
 
-  Future<void> registerPlayer(Map<String, dynamic> playerData) {
-    return _firestore.collection('players').add({
-      ...playerData,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-  }
+  Future<void> deleteFixture(String id) => _db.collection('fixtures').doc(id).delete();
 
-  Future<void> deletePlayer(String playerId) {
-    return _firestore.collection('players').doc(playerId).delete();
-  }
+  // League table
+  Stream<QuerySnapshot<Map<String, dynamic>>> standings() => _db.collection('standings').snapshots();
 
-  // Officials methods
-  Query getOfficialsQuery() {
-    return _firestore.collection('officials').orderBy('role');
-  }
+  Future<void> saveTeam(String? id, Map<String, dynamic> data) =>
+      id == null ? _db.collection('standings').add(data) : _db.collection('standings').doc(id).set(data);
 
-  Stream<QuerySnapshot> getOfficials() {
-    return getOfficialsQuery().snapshots();
-  }
+  Future<void> deleteTeam(String id) => _db.collection('standings').doc(id).delete();
 
-  Future<bool> isOfficialRegistered(String email) async {
-    final snapshot = await _firestore
-        .collection('officials')
-        .where('email', isEqualTo: email)
-        .get();
-    return snapshot.docs.isNotEmpty;
-  }
+  // Gallery
+  Stream<QuerySnapshot<Map<String, dynamic>>> gallery() =>
+      _db.collection('gallery').orderBy('createdAt', descending: true).snapshots();
 
-  Future<void> registerOfficial(Map<String, dynamic> officialData) {
-    return _firestore.collection('officials').add({
-      ...officialData,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-  }
+  Future<void> addPhoto(String url, String caption) => _db.collection('gallery').add({
+        'url': url,
+        'caption': caption,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
 
-  Future<void> deleteOfficial(String officialId) {
-    return _firestore.collection('officials').doc(officialId).delete();
-  }
+  Future<void> deletePhoto(String id) => _db.collection('gallery').doc(id).delete();
+}
 
-  // Standings methods
-  Query getStandingsQuery() {
-    return _firestore.collection('standings');
+/// Sorts league rows by points, then goal difference, then goals scored.
+int compareStandings(Map<String, dynamic> a, Map<String, dynamic> b) {
+  int n(Map<String, dynamic> m, String k) => (m[k] as num?)?.toInt() ?? 0;
+  for (final key in ['points', 'gd', 'gf']) {
+    final c = n(b, key).compareTo(n(a, key));
+    if (c != 0) return c;
   }
-
-  Stream<QuerySnapshot> getStandings() {
-    return getStandingsQuery().snapshots();
-  }
-
-  Future<void> updateStandings(String id, Map<String, dynamic> data) {
-    return _firestore.collection('standings').doc(id).set(data);
-  }
-
-  Future<void> deleteStanding(String standingId) {
-    return _firestore.collection('standings').doc(standingId).delete();
-  }
-
-  // Fixtures methods
-  Query getFixturesQuery() {
-    return _firestore.collection('fixtures');
-  }
-
-  Stream<QuerySnapshot> getFixtures() {
-    return getFixturesQuery().snapshots();
-  }
-
-  Future<void> addFixture(Map<String, dynamic> fixtureData) {
-    return _firestore.collection('fixtures').add(fixtureData);
-  }
-
-  Future<void> deleteFixture(String fixtureId) {
-    return _firestore.collection('fixtures').doc(fixtureId).delete();
-  }
+  return (a['team'] ?? '').toString().compareTo((b['team'] ?? '').toString());
 }

@@ -1,1 +1,25 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"property-management-e3553","appId":"1:490359407488:android:c1cc7aadcf018e18867765","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"property-management-e3553","configurations":{"android":"1:490359407488:android:c1cc7aadcf018e18867765","web":"1:490359407488:web:14194441c889ba17867765"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "property-management-e3553",
+          "appId": "1:490359407488:android:c1cc7aadcf018e18867765",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "property-management-e3553",
+          "configurations": {
+            "android": "1:490359407488:android:c1cc7aadcf018e18867765",
+            "web": "1:490359407488:web:14194441c889ba17867765"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

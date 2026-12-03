@@ -1,377 +1,278 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/firestore_service.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/glass.dart';
+import 'main_screen.dart' show Pages;
+
+/// The club's profile. Everything shown here lives in Firestore at club/info.
 class AboutScreen extends StatelessWidget {
+  final ValueChanged<int> onNavigate;
+
+  const AboutScreen({super.key, required this.onNavigate});
+
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(16),
+    final db = Provider.of<FirestoreService>(context, listen: false);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db.club(),
+      builder: (context, snap) {
+        if (snap.hasError) return ErrorState(error: snap.error!, what: 'the club profile');
+        if (!snap.hasData) return const Loading();
+        final club = snap.data!.data();
+        if (club == null) {
+          return const EmptyState(
+            icon: Icons.info_outline,
+            title: 'No club profile yet',
+            message: 'The club\'s story, values and contacts appear here once they\'re added.',
+          );
+        }
+        List<Map<String, dynamic>> list(String k) =>
+            ((club[k] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+        return LayoutBuilder(builder: (context, c) {
+          final wide = c.maxWidth >= 760;
+          final story = _StoryPanel(club: club);
+          final values = _ValuesPanel(values: list('values'));
+          final contacts = _ContactsPanel(contacts: list('contacts'), socials: list('socials'));
+          final join = _JoinPanel(club: club, onNavigate: onNavigate);
+
+          return ListView(
+            padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              PageHeader(title: 'About the club', subtitle: club['motto']),
+              if (wide)
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 3, child: story),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 2, child: values),
+                    ],
+                  ),
+                )
+              else ...[
+                story,
+                const SizedBox(height: 16),
+                values,
+              ],
+              const SizedBox(height: 16),
+              if (wide)
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: contacts),
+                      const SizedBox(width: 16),
+                      Expanded(child: join),
+                    ],
+                  ),
+                )
+              else ...[
+                contacts,
+                const SizedBox(height: 16),
+                join,
+              ],
+            ],
+          );
+        });
+      },
+    );
+  }
+}
+
+class _StoryPanel extends StatelessWidget {
+  final Map<String, dynamic> club;
+  const _StoryPanel({required this.club});
+
+  @override
+  Widget build(BuildContext context) {
+    const body = TextStyle(fontSize: 16, height: 1.6, color: Palette.night);
+    return Panel(
+      padding: const EdgeInsets.all(24),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Club Logo/Header
-          Card(
-            elevation: 4,
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
+          Text('Our story', style: display(26)),
+          const SizedBox(height: 10),
+          Text(club['story'] ?? '', style: body),
+          const SizedBox(height: 22),
+          Text('Our mission', style: display(26)),
+          const SizedBox(height: 10),
+          Text(club['mission'] ?? '', style: body),
+        ],
+      ),
+    );
+  }
+}
+
+class _ValuesPanel extends StatelessWidget {
+  final List<Map<String, dynamic>> values;
+  const _ValuesPanel({required this.values});
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('What we stand for', style: display(26)),
+          const SizedBox(height: 6),
+          for (final v in values)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: Color(0xFF007BFF),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 8,
-                          offset: Offset(0, 4),
-                        ),
+                    margin: const EdgeInsets.only(top: 7, right: 12),
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(color: Palette.pitch, shape: BoxShape.circle),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(v['title'] ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(v['description'] ?? '', style: const TextStyle(color: Palette.muted, height: 1.4)),
                       ],
                     ),
-                    child: Icon(
-                      Icons.sports_soccer,
-                      color: Colors.white,
-                      size: 60,
-                    ),
-                  ),
-                  SizedBox(height: 16),
-                  Text(
-                    'TAPSAGOI FC',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF007BFF),
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Passion • Pride • Power',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey,
-                      fontStyle: FontStyle.italic,
-                    ),
                   ),
                 ],
               ),
             ),
-          ),
+        ],
+      ),
+    );
+  }
+}
 
-          SizedBox(height: 24),
+class _ContactsPanel extends StatelessWidget {
+  final List<Map<String, dynamic>> contacts;
+  final List<Map<String, dynamic>> socials;
+  const _ContactsPanel({required this.contacts, required this.socials});
 
-          // Club Story
-          _buildSection(
-            icon: Icons.history,
-            title: 'Our Story',
-            content:
-            'Founded with a vision to unite talent and passion for football, Tapsagoi Football Club is more than just a team — it\'s a family. Based in the heart of the community, we are committed to developing exceptional players, fostering teamwork, and inspiring fans both on and off the pitch.',
-          ),
+  static IconData _contactIcon(String? type) => switch (type) {
+        'email' => Icons.mail_outline,
+        'phone' => Icons.phone_outlined,
+        'address' => Icons.place_outlined,
+        _ => Icons.language,
+      };
 
-          SizedBox(height: 20),
+  static IconData _socialIcon(String label) => switch (label.toLowerCase()) {
+        'facebook' => Icons.facebook,
+        'instagram' => Icons.camera_alt_outlined,
+        'youtube' => Icons.play_circle_outline,
+        _ => Icons.alternate_email,
+      };
 
-          // Mission
-          _buildSection(
-            icon: Icons.flag,
-            title: 'Our Mission',
-            content:
-            'With a spirit rooted in discipline, dedication, and determination, Tapsagoi FC competes fiercely in local and regional competitions, aiming to bring glory to our supporters. Our motto — "Play with heart, win with pride" — reflects our relentless pursuit of excellence.',
-          ),
-
-          SizedBox(height: 20),
-
-          // Values
-          _buildSection(
-            icon: Icons.star,
-            title: 'Our Values',
-            content: '',
-            children: [
-              _buildValueItem('🏆 Excellence', 'Striving for the highest standards in everything we do'),
-              _buildValueItem('🤝 Teamwork', 'Unity and collaboration both on and off the field'),
-              _buildValueItem('💪 Discipline', 'Commitment to training, preparation, and sportsmanship'),
-              _buildValueItem('🌱 Development', 'Nurturing young talent and continuous improvement'),
-              _buildValueItem('🏅 Integrity', 'Playing fair and respecting opponents, officials, and fans'),
-            ],
-          ),
-
-          SizedBox(height: 20),
-
-          // Contact Info
-          Card(
-            elevation: 2,
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.contact_page, color: Color(0xFF007BFF)),
-                      SizedBox(width: 12),
-                      Text(
-                        'Get In Touch',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 16),
-                  _buildContactItem(Icons.email, 'Email', 'info@tapsagoifc.com', 'mailto:info@tapsagoifc.com'),
-                  _buildContactItem(Icons.phone, 'Phone', '+1 (555) 123-4567', 'tel:+15551234567'),
-                  _buildContactItem(Icons.location_on, 'Address', '123 Sports Arena, City, State 12345', 'https://maps.google.com'),
-                  _buildContactItem(Icons.language, 'Website', 'www.tapsagoifc.com', 'https://www.tapsagoifc.com'),
-                ],
-              ),
-            ),
-          ),
-
-          SizedBox(height: 24),
-
-          // Social Media
-          Card(
-            elevation: 2,
-            child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Text(
-                    'Follow Us',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _buildSocialButton(Icons.facebook, 'Facebook', 'https://facebook.com/tapsagoifc'),
-                      _buildSocialButton(Icons.camera_alt, 'Instagram', 'https://instagram.com/tapsagoifc'),
-                      _buildSocialButton(Icons.chat, 'Twitter', 'https://twitter.com/tapsagoifc'),
-                      _buildSocialButton(Icons.play_arrow, 'YouTube', 'https://youtube.com/tapsagoifc'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          SizedBox(height: 32),
-
-          // Call to Action
-          Container(
-            padding: EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF007BFF), Color(0xFF0056B3)],
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'Ready to Join Our Journey?',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 12),
-                Text(
-                  'Whether you\'re a player, supporter, or sponsor, there\'s a place for you in the Tapsagoi FC family.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.white70,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 16),
-                Row(
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Contact the club', style: display(26)),
+          const SizedBox(height: 8),
+          for (final c in contacts)
+            InkWell(
+              borderRadius: BorderRadius.circular(Radii.control),
+              onTap: c['url'] == null ? null : () => launchUrl(Uri.parse(c['url'])),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          // Navigate to players screen
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: BorderSide(color: Colors.white),
-                        ),
-                        child: Text('Join as Player'),
-                      ),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration:
+                          BoxDecoration(color: const Color(0x241B5FD1), borderRadius: BorderRadius.circular(10)),
+                      child: Icon(_contactIcon(c['type']), color: Palette.blue, size: 20),
                     ),
-                    SizedBox(width: 12),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: ElevatedButton(
-                        onPressed: () {
-                          // Navigate to officials screen
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Color(0xFF007BFF),
-                        ),
-                        child: Text('Become Official'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(c['label'] ?? '', style: const TextStyle(color: Palette.muted, fontSize: 13)),
+                          Text(c['value'] ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        ],
                       ),
                     ),
                   ],
                 ),
+              ),
+            ),
+          if (socials.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in socials)
+                  OutlinedButton.icon(
+                    onPressed: () => launchUrl(Uri.parse(s['url'])),
+                    icon: Icon(_socialIcon(s['label'] ?? ''), size: 18),
+                    label: Text(s['label'] ?? ''),
+                  ),
               ],
             ),
-          ),
-
-          SizedBox(height: 20),
+          ],
         ],
       ),
     );
   }
+}
 
-  Widget _buildSection({
-    required IconData icon,
-    required String title,
-    required String content,
-    List<Widget> children = const [],
-  }) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: Color(0xFF007BFF)),
-                SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 12),
-            if (content.isNotEmpty)
-              Text(
-                content,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.6,
-                  color: Colors.grey[700],
-                ),
-              ),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
+class _JoinPanel extends StatelessWidget {
+  final Map<String, dynamic> club;
+  final ValueChanged<int> onNavigate;
+  const _JoinPanel({required this.club, required this.onNavigate});
 
-  Widget _buildValueItem(String title, String description) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+  @override
+  Widget build(BuildContext context) {
+    return Glass(
+      blur: true,
+      tint: Palette.night,
+      opacity: 0.82,
+      padding: const EdgeInsets.all(24),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 24,
-            child: Text(
-              title.split(' ')[0], // Emoji
-              style: TextStyle(fontSize: 16),
-            ),
-          ),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                  ),
+          Text(club['joinTitle'] ?? '', style: display(28, color: Colors.white)),
+          const SizedBox(height: 10),
+          Text(club['joinText'] ?? '', style: const TextStyle(color: Colors.white70, fontSize: 16, height: 1.5)),
+          const SizedBox(height: 22),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Palette.gold, foregroundColor: Palette.night),
+                onPressed: () => onNavigate(Pages.squad),
+                child: const Text('Register as a player'),
+              ),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white38),
                 ),
-                SizedBox(height: 2),
-                Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey,
-                  ),
-                ),
-              ],
-            ),
+                onPressed: () => onNavigate(Pages.officials),
+                child: const Text('Register as an official'),
+              ),
+            ],
           ),
         ],
       ),
     );
-  }
-
-  Widget _buildContactItem(IconData icon, String label, String value, String url) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 8),
-      child: GestureDetector(
-        onTap: () => _launchUrl(url),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: Colors.grey),
-            SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                    ),
-                  ),
-                  Text(
-                    value,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSocialButton(IconData icon, String label, String url) {
-    return Column(
-      children: [
-        IconButton(
-          icon: Icon(icon, size: 28, color: Color(0xFF007BFF)),
-          onPressed: () => _launchUrl(url),
-        ),
-        Text(
-          label,
-          style: TextStyle(fontSize: 10),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _launchUrl(String url) async {
-    try {
-      if (await canLaunch(url)) {
-        await launch(url);
-      }
-    } catch (e) {
-      print('Could not launch $url: $e');
-    }
   }
 }

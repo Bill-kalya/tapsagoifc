@@ -1,0 +1,70 @@
+rules_version = '2';
+
+// Security rules for the Tapsagoi FC app.
+// Keep ADMIN_EMAIL in sync with adminEmail in lib/services/auth_service.dart.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'kareithi1@sfa.com';
+    }
+
+    // Club chat: members read and post as themselves; admin can delete.
+    match /chat/{messageId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromEmail == request.auth.token.email
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000;
+      allow delete: if isAdmin() || resource.data.fromUid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Players and officials: members register themselves; admin can delete.
+    match /players/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (signedIn() && request.resource.data.email == request.auth.token.email);
+      allow update, delete: if isAdmin();
+    }
+
+    match /officials/{id} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || (signedIn() && request.resource.data.email == request.auth.token.email);
+      allow update, delete: if isAdmin();
+    }
+
+    // Fixtures and standings: everyone signed in can read; only admin edits.
+    match /fixtures/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /standings/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Club profile: public, because the sign-in screen shows the name and motto.
+    match /club/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Gallery: members view; admin adds and removes photos.
+    match /gallery/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Everything else (including the old property-management data) is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

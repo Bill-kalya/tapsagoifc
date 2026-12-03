@@ -1,415 +1,327 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../services/auth_service.dart';
-import '../services/firestore_service.dart';
 import '../services/connectivity_service.dart';
-import '../services/offline_service.dart';
+import '../services/firestore_service.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
 
-class FixturesScreen extends StatefulWidget {
-  @override
-  _FixturesScreenState createState() => _FixturesScreenState();
-}
+class FixturesScreen extends StatelessWidget {
+  const FixturesScreen({super.key});
 
-class _FixturesScreenState extends State<FixturesScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _matchController = TextEditingController();
-  final _dateController = TextEditingController();
-  final _typeController = TextEditingController();
-  final _venueController = TextEditingController();
-  bool _showForm = false;
+  Future<void> _openForm(BuildContext context) async {
+    final db = Provider.of<FirestoreService>(context, listen: false);
+    final club = await db.club().first;
+    if (!context.mounted) return;
+    final home = TextEditingController(text: (club.data()?['name'] ?? '') as String);
+    final away = TextEditingController();
+    final venue = TextEditingController();
+    var type = 'League';
+    DateTime? day;
+    TimeOfDay time = const TimeOfDay(hour: 15, minute: 0);
 
-  @override
-  Widget build(BuildContext context) {
-    final authService = Provider.of<AuthService>(context);
-    final firestoreService = Provider.of<FirestoreService>(context);
-    final connectivity = Provider.of<ConnectivityService>(context);
-
-    return Padding(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        children: [
-          // Header with Add Button
-          Card(
-            elevation: 2,
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Icon(Icons.event, color: Color(0xFF007BFF), size: 32),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Match Fixtures',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          'Upcoming matches and schedule',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (authService.isAdmin && connectivity.isOnline)
-                    ElevatedButton.icon(
-                      onPressed: () => setState(() => _showForm = !_showForm),
-                      icon: Icon(Icons.add),
-                      label: Text('Add Fixture'),
-                    ),
-                ],
-              ),
-            ),
-          ),
-
-          // Add Fixture Form (Admin only)
-          if (_showForm && authService.isAdmin && connectivity.isOnline) ...[
-            SizedBox(height: 16),
-            Card(
-              elevation: 2,
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    children: [
-                      Text(
-                        'Add New Fixture',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      SizedBox(height: 16),
-                      TextFormField(
-                        controller: _matchController,
-                        decoration: InputDecoration(
-                          labelText: 'Match Details',
-                          hintText: 'e.g., Tapsagoi FC vs Opponent',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.sports_soccer),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter match details';
-                          }
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: 12),
-                      TextFormField(
-                        controller: _dateController,
-                        decoration: InputDecoration(
-                          labelText: 'Date & Time',
-                          hintText: 'e.g., 2024-01-15 15:00',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.calendar_today),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter date and time';
-                          }
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: 12),
-                      TextFormField(
-                        controller: _typeController,
-                        decoration: InputDecoration(
-                          labelText: 'Match Type',
-                          hintText: 'e.g., League, Friendly, Cup',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.category),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter match type';
-                          }
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: 12),
-                      TextFormField(
-                        controller: _venueController,
-                        decoration: InputDecoration(
-                          labelText: 'Venue',
-                          hintText: 'e.g., Main Stadium',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.location_on),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Please enter venue';
-                          }
-                          return null;
-                        },
-                      ),
-                      SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () {
-                                setState(() => _showForm = false);
-                                _formKey.currentState?.reset();
-                              },
-                              child: Text('Cancel'),
-                            ),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: _addFixture,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Color(0xFF007BFF),
-                                foregroundColor: Colors.white,
-                              ),
-                              child: Text('Add Fixture'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+    showFormDialog(
+      context: context,
+      title: 'Add fixture',
+      submitLabel: 'Add fixture',
+      fields: (setState) => [
+        TextFormField(
+          controller: home,
+          decoration: const InputDecoration(labelText: 'Home team', prefixIcon: Icon(Icons.home_outlined)),
+          validator: (v) => requiredField(v, 'the home team'),
+        ),
+        TextFormField(
+          controller: away,
+          decoration: const InputDecoration(labelText: 'Away team', prefixIcon: Icon(Icons.flight_takeoff)),
+          validator: (v) => requiredField(v, 'the away team'),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: FormField<DateTime>(
+                validator: (_) => day == null ? 'Pick a date' : null,
+                builder: (field) => _PickerField(
+                  icon: Icons.calendar_today_outlined,
+                  label: day == null ? 'Date' : DateFormat('EEE d MMM yyyy').format(day!),
+                  error: field.errorText,
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: day ?? now,
+                      firstDate: DateTime(now.year - 1),
+                      lastDate: DateTime(now.year + 2),
+                    );
+                    if (picked != null) setState(() => day = picked);
+                  },
                 ),
               ),
             ),
-          ],
-
-          // Offline Indicator
-          if (!connectivity.isOnline) ...[
-            SizedBox(height: 8),
-            Container(
-              padding: EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.orange[50],
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.wifi_off, size: 16, color: Colors.orange),
-                  SizedBox(width: 8),
-                  Text('Showing cached fixtures',
-                      style: TextStyle(color: Colors.orange[800])),
-                ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: _PickerField(
+                icon: Icons.schedule,
+                label: time.format(context),
+                onTap: () async {
+                  final picked = await showTimePicker(context: context, initialTime: time);
+                  if (picked != null) setState(() => time = picked);
+                },
               ),
             ),
           ],
-
-          // Fixtures List
-          SizedBox(height: 16),
-          Expanded(
-            child: StreamBuilder(
-              stream: OfflineService.getCachedOrLiveStream(
-                'fixtures',
-                query: firestoreService.getFixturesQuery(),
-                context: context,
-              ),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.error, size: 64, color: Colors.red),
-                        SizedBox(height: 16),
-                        Text('Error loading fixtures'),
-                      ],
-                    ),
-                  );
-                }
-
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    connectivity.isOnline) {
-                  return Center(child: CircularProgressIndicator());
-                }
-
-                final fixtures = snapshot.data?.docs ?? [];
-
-                if (fixtures.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.event, size: 64, color: Colors.grey),
-                        SizedBox(height: 16),
-                        Text(
-                          'No fixtures scheduled yet',
-                          style: TextStyle(fontSize: 16, color: Colors.grey),
-                        ),
-                        if (authService.isAdmin && connectivity.isOnline)
-                          ElevatedButton(
-                            onPressed: () => setState(() => _showForm = true),
-                            child: Text('Add First Fixture'),
-                          ),
-                      ],
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  itemCount: fixtures.length,
-                  itemBuilder: (context, index) {
-                    final fixture = fixtures[index];
-                    final data = fixture.data() as Map<String, dynamic>;
-
-                    return FixtureCard(
-                      fixture: data,
-                      fixtureId: fixture.id,
-                      isAdmin: authService.isAdmin,
-                      isOnline: connectivity.isOnline,
-                      onDelete: connectivity.isOnline
-                          ? () => firestoreService.deleteFixture(fixture.id)
-                          : null,
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: type,
+          decoration: const InputDecoration(labelText: 'Competition', prefixIcon: Icon(Icons.emoji_events_outlined)),
+          items: const [
+            DropdownMenuItem(value: 'League', child: Text('League')),
+            DropdownMenuItem(value: 'Cup', child: Text('Cup')),
+            DropdownMenuItem(value: 'Friendly', child: Text('Friendly')),
+          ],
+          onChanged: (v) => setState(() => type = v ?? type),
+        ),
+        TextFormField(
+          controller: venue,
+          decoration: const InputDecoration(labelText: 'Venue', prefixIcon: Icon(Icons.place_outlined)),
+          validator: (v) => requiredField(v, 'the venue'),
+        ),
+      ],
+      onSubmit: () async {
+        final kickoff = DateTime(day!.year, day!.month, day!.day, time.hour, time.minute);
+        await db.addFixture({
+          'match': '${home.text.trim()} vs ${away.text.trim()}',
+          'date': DateFormat('EEE d MMM yyyy, h:mm a').format(kickoff),
+          'kickoff': Timestamp.fromDate(kickoff),
+          'type': type,
+          'venue': venue.text.trim(),
+        });
+        if (context.mounted) showMessage(context, 'Fixture added.');
+      },
     );
   }
 
-  Future<void> _addFixture() async {
-    if (!_formKey.currentState!.validate()) return;
+  @override
+  Widget build(BuildContext context) {
+    final auth = Provider.of<AuthService>(context);
+    final db = Provider.of<FirestoreService>(context, listen: false);
+    final online = Provider.of<ConnectivityService>(context).isOnline;
+    final canEdit = auth.isAdmin && online;
 
-    final firestoreService =
-        Provider.of<FirestoreService>(context, listen: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PageHeader(
+          title: 'Fixtures',
+          subtitle: 'Upcoming matches, soonest first.',
+          action: canEdit
+              ? FilledButton.icon(
+                  onPressed: () => _openForm(context),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add fixture'),
+                )
+              : null,
+        ),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: db.fixtures(),
+            builder: (context, snap) {
+              if (snap.hasError) return ErrorState(error: snap.error!, what: 'fixtures');
+              if (!snap.hasData) return const Loading();
+              final now = DateTime.now();
+              final docs = snap.data!.docs;
+              if (docs.isEmpty) {
+                return EmptyState(
+                  icon: Icons.event_outlined,
+                  title: 'No fixtures yet',
+                  message: canEdit
+                      ? 'Add the first match so members know when and where to turn up.'
+                      : 'Matches appear here once the club adds them.',
+                  action: canEdit
+                      ? FilledButton(onPressed: () => _openForm(context), child: const Text('Add fixture'))
+                      : null,
+                );
+              }
+              DateTime k(QueryDocumentSnapshot<Map<String, dynamic>> d) => (d.data()['kickoff'] as Timestamp).toDate();
+              final upcoming = docs.where((d) => k(d).isAfter(now)).toList();
+              final played = docs.where((d) => !k(d).isAfter(now)).toList().reversed.toList();
 
-    try {
-      await firestoreService.addFixture({
-        'match': _matchController.text.trim(),
-        'date': _dateController.text.trim(),
-        'type': _typeController.text.trim(),
-        'venue': _venueController.text.trim(),
-      });
+              Widget card(QueryDocumentSnapshot<Map<String, dynamic>> d, {bool past = false}) => _FixtureCard(
+                    data: d.data(),
+                    kickoff: k(d),
+                    past: past,
+                    onDelete: canEdit
+                        ? () async {
+                            if (await confirmDelete(context,
+                                title: 'Delete fixture?', message: '${d.data()['match']} will be removed.')) {
+                              await db.deleteFixture(d.id);
+                            }
+                          }
+                        : null,
+                  );
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('✅ Fixture added successfully!')),
-      );
-
-      setState(() => _showForm = false);
-      _formKey.currentState?.reset();
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to add fixture: ${e.toString()}')),
-      );
-    }
+              return ListView(
+                padding: EdgeInsets.only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+                children: [
+                  if (upcoming.isEmpty)
+                    const Panel(child: Text('No upcoming matches.', style: TextStyle(color: Palette.muted)))
+                  else
+                    for (final d in upcoming) card(d),
+                  if (played.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text('Played', style: display(22, color: Palette.muted, weight: FontWeight.w600)),
+                    const SizedBox(height: 10),
+                    for (final d in played) card(d, past: true),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 }
 
-class FixtureCard extends StatelessWidget {
-  final Map<String, dynamic> fixture;
-  final String fixtureId;
-  final bool isAdmin;
-  final bool isOnline;
+class _FixtureCard extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final DateTime kickoff;
+  final bool past;
   final VoidCallback? onDelete;
 
-  const FixtureCard({
-    required this.fixture,
-    required this.fixtureId,
-    required this.isAdmin,
-    required this.isOnline,
-    this.onDelete,
-  });
+  const _FixtureCard({required this.data, required this.kickoff, required this.past, this.onDelete});
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.symmetric(vertical: 8),
-      elevation: 2,
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    final match = (data['match'] ?? '').toString();
+    final sides = match.split(RegExp(r'\s+vs\.?\s+', caseSensitive: false));
+    final type = (data['type'] ?? '').toString();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Opacity(
+        opacity: past ? 0.65 : 1,
+        child: Panel(
+          padding: const EdgeInsets.all(0),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.sports_soccer, color: Color(0xFF007BFF)),
-                SizedBox(width: 8),
+                // Date block
+                Container(
+                  width: 84,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF1A3A66), Palette.night],
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(DateFormat('EEE').format(kickoff),
+                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                      Text('${kickoff.day}', style: display(36, color: Colors.white)),
+                      Text(DateFormat('MMM').format(kickoff),
+                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                    ],
+                  ),
+                ),
                 Expanded(
-                  child: Text(
-                    fixture['match'] ?? '',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 8, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (sides.length == 2)
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            children: [
+                              Text(sides[0], style: display(24)),
+                              Text('vs', style: display(18, color: Palette.muted, weight: FontWeight.w500)),
+                              Text(sides[1], style: display(24)),
+                            ],
+                          )
+                        else
+                          Text(match, style: display(24)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 14,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (type.isNotEmpty)
+                              Tag(type,
+                                  color: type == 'Friendly' ? Palette.muted : Palette.blue,
+                                  background: type == 'Friendly'
+                                      ? Colors.white.withValues(alpha: 0.7)
+                                      : const Color(0x241B5FD1)),
+                            _Meta(Icons.schedule, DateFormat('h:mm a').format(kickoff)),
+                            _Meta(Icons.place_outlined, (data['venue'] ?? '').toString()),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                if (isAdmin && isOnline)
-                  IconButton(
-                    icon: Icon(Icons.delete, color: Colors.red, size: 20),
-                    onPressed: () {
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: Text('Delete Fixture'),
-                          content: Text(
-                              'Are you sure you want to delete this fixture?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text('Cancel'),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                onDelete?.call();
-                                Navigator.pop(context);
-                              },
-                              child: Text('Delete',
-                                  style: TextStyle(color: Colors.red)),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                if (onDelete != null)
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: IconButton(
+                      tooltip: 'Delete fixture',
+                      icon: const Icon(Icons.delete_outline, color: Palette.muted),
+                      onPressed: onDelete,
+                    ),
                   ),
               ],
             ),
-            SizedBox(height: 8),
-            _buildFixtureDetail(
-                Icons.calendar_today, 'Date & Time', fixture['date'] ?? ''),
-            _buildFixtureDetail(Icons.category, 'Type', fixture['type'] ?? ''),
-            _buildFixtureDetail(
-                Icons.location_on, 'Venue', fixture['venue'] ?? ''),
-            if (!isOnline) ...[
-              SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.wifi_off, size: 12, color: Colors.grey),
-                  SizedBox(width: 4),
-                  Text('Cached data',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
-                ],
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildFixtureDetail(IconData icon, String label, String value) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Colors.grey),
-          SizedBox(width: 8),
-          Text(
-            '$label: ',
-            style: TextStyle(fontWeight: FontWeight.w500),
-          ),
-          Expanded(child: Text(value)),
-        ],
+class _Meta extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _Meta(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: Palette.muted),
+        const SizedBox(width: 5),
+        Text(text, style: const TextStyle(color: Palette.muted, fontSize: 14)),
+      ],
+    );
+  }
+}
+
+class _PickerField extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String? error;
+  final VoidCallback onTap;
+
+  const _PickerField({required this.icon, required this.label, required this.onTap, this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(Radii.control),
+      child: InputDecorator(
+        decoration: InputDecoration(prefixIcon: Icon(icon), errorText: error),
+        child: Text(label, style: const TextStyle(fontSize: 16)),
       ),
     );
   }

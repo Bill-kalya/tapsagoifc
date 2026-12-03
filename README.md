@@ -1,16 +1,161 @@
-# tapsagoifc
+# Tapsagoi FC
 
-A new Flutter project.
+The club app for **Tapsagoi Football Club**: *Passion • Pride • Power*.
 
-## Getting Started
+Members sign in to chat with the club, check the next match and the league table, and register as players or officials. One admin account keeps the fixtures, table, squad and gallery up to date.
 
-This project is a starting point for a Flutter application.
+The app is built with Flutter and Firebase. It's designed for phones first and also runs in the browser.
 
-A few resources to get you started if this is your first Flutter project:
+<p align="center">
+  <img src="docs/screenshots/sign-in.png" width="240" alt="Sign-in screen: a frosted card floating over a drawn football pitch">
+  &nbsp;
+  <img src="docs/screenshots/fixtures.png" width="240" alt="Fixtures page with upcoming matches">
+  &nbsp;
+  <img src="docs/screenshots/table.png" width="240" alt="League table with Tapsagoi FC top on 23 points">
+</p>
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## Screenshots
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+| Club chat | Fixtures | League table |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/chat.png" width="220" alt="Club chat"> | <img src="docs/screenshots/fixtures.png" width="220" alt="Fixtures"> | <img src="docs/screenshots/table.png" width="220" alt="League table"> |
+| **Squad** | **Sidebar** | **Gallery** |
+| <img src="docs/screenshots/squad.png" width="220" alt="Squad grouped by position"> | <img src="docs/screenshots/sidebar.png" width="220" alt="Sidebar with every page, the next match and league position"> | <img src="docs/screenshots/gallery.png" width="220" alt="Photo gallery"> |
+| **About the club** | **Sign in** | |
+| <img src="docs/screenshots/about.png" width="220" alt="About the club"> | <img src="docs/screenshots/sign-in.png" width="220" alt="Sign in"> | |
+
+The screenshots show the admin view, so the add and delete buttons are visible. Members see the same pages without them.
+
+## Features
+
+| Page | What members can do | What the admin can also do |
+|---|---|---|
+| **Chat** | Read and send messages; delete their own | Delete any message |
+| **Fixtures** | See upcoming and played matches, with date, time, venue and competition | Add fixtures with a date and time picker; delete fixtures |
+| **Table** | See the league table, with the leader and the club's own row highlighted | Add teams; tap a team to update its record (points, played and goal difference are worked out automatically) |
+| **Squad** | See players grouped by position; register as a player | Add or remove any player |
+| **Officials** | See the people running the club; register as an official | Add or remove any official |
+| **Gallery** | Browse club photos and open them full size | Add photos by link; delete photos |
+| **About** | Read the club's story, mission and values; contact the club | Edit in Firebase (`club/info`) |
+
+Everything on screen comes from Firestore. Nothing is hardcoded in the app, including the club's name, motto and About page.
+
+When the phone goes offline, a red notice appears under the top bar and every page keeps showing the last data it loaded.
+
+## Design
+
+The app uses a frosted "liquid glass" look: translucent surfaces float over a soft background of club colours.
+
+- **Layout for daily use on a phone**
+  - A floating **top bar** holds the club badge, the club name and your account menu.
+  - A floating **bottom bar** holds the pages people open most: **Chat, Fixtures, Table and Squad**. **More** opens the sidebar.
+  - The **sidebar** lists every page and shows the club's next match, its league position and your account.
+  - On a tablet or in a browser, the sidebar stays open on the left instead.
+- **Glass:** the top bar, bottom bar, sidebar and chat panel frost whatever is behind them. Pages scroll underneath the bottom bar. Content cards are translucent glass with soft shadows, so they look like they're floating.
+- **Colours:** night navy `#0C2340`, club blue `#1B5FD1`, pitch green `#1F7A4D` and whistle gold `#F4B400`. Gold is used sparingly: for the league leader and the main call-to-action.
+- **Type:** Barlow Condensed for headings and numbers, which gives a scoreboard feel. Barlow for body text.
+- **Sign-in:** the sign-in card floats over a drawn football pitch, with mowing stripes and chalk lines.
+
+All colours, corner sizes and fonts are defined in [`lib/theme.dart`](lib/theme.dart). The glass surface and background are in [`lib/widgets/glass.dart`](lib/widgets/glass.dart).
+
+## Tech stack
+
+- **Flutter** (Dart 3)
+- **Firebase Auth**: email and password sign-in
+- **Cloud Firestore**: all club data, with its built-in offline cache
+- **Provider**: app state
+- **connectivity_plus**: online/offline detection
+- **google_fonts**: Barlow and Barlow Condensed
+- **cached_network_image**: gallery photos
+- **url_launcher**: tap to call, email or open links
+
+## Project structure
+
+```
+lib/
+├── main.dart                  # Starts Firebase and the app, with the shared background
+├── app.dart                   # Shows the sign-in screen or the club app
+├── firebase_options.dart      # Generated by FlutterFire (do not edit)
+├── theme.dart                 # Palette, corner sizes and fonts
+├── screens/
+│   ├── auth_screen.dart       # Sign in / create account
+│   ├── main_screen.dart       # Top bar, sidebar and bottom bar
+│   ├── home_screen.dart       # Club chat
+│   ├── fixtures_screen.dart
+│   ├── standings_screen.dart  # League table
+│   ├── players_screen.dart    # Squad
+│   ├── officials_screen.dart
+│   ├── gallery_screen.dart
+│   └── about_screen.dart
+├── widgets/
+│   ├── glass.dart             # Glass surface, shadows and app background
+│   ├── common.dart            # Panels, page headers, empty states, forms, pitch drawing
+│   └── people_page.dart       # Shared page for players and officials
+└── services/
+    ├── auth_service.dart      # Sign-in, sign-up and the admin check
+    ├── firestore_service.dart # Reads and writes each collection
+    └── connectivity_service.dart
+firestore.rules                # Firestore security rules
+docs/screenshots/              # Images used in this README
+```
+
+## Getting started
+
+### Requirements
+
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable channel)
+- Android Studio, with the **Flutter** plugin and **Android SDK Command-line Tools**
+- [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`) and the FlutterFire CLI (`dart pub global activate flutterfire_cli`)
+
+Run `flutter doctor` and fix anything it marks with ✗. Accept the Android licences with `flutter doctor --android-licenses`.
+
+### Run the app
+
+```bash
+flutter pub get
+flutter run                 # choose a device from the list
+flutter run -d chrome       # or run it in the browser
+```
+
+In Android Studio, pick a device from the device menu (an emulator, a USB-connected phone or Chrome) and press **Run ▶**.
+
+### Firebase setup
+
+The app is already connected to a Firebase project: `lib/firebase_options.dart` and `android/app/google-services.json` are in the repo. To connect it to a different project:
+
+```bash
+firebase login
+flutterfire configure
+```
+
+Then, in the [Firebase console](https://console.firebase.google.com/):
+
+1. **Authentication → Sign-in method**: enable **Email/Password**.
+2. **Firestore Database**: create the database if there isn't one.
+3. Deploy the security rules:
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+4. Add the club profile as a document at `club/info` (fields are listed below). The sign-in screen, top bar and About page read the club's name and details from it.
+
+### Admin account
+
+The admin is the user whose email matches `adminEmail` in [`lib/services/auth_service.dart`](lib/services/auth_service.dart). The same email is set in `isAdmin()` in [`firestore.rules`](firestore.rules). To change the admin, update **both** files, then redeploy the rules.
+
+## Firestore data
+
+| Collection | Main fields | Who can write |
+|---|---|---|
+| `club/info` | `name`, `motto`, `story`, `mission`, `values` (title, description), `contacts` (type, label, value, url), `socials` (label, url), `joinTitle`, `joinText` | Admin only (anyone can read it, even before signing in) |
+| `chat` | `text`, `fromUid`, `fromEmail`, `ts` | Members post as themselves; authors and the admin delete |
+| `players` | `name`, `position`, `phone`, `email`, `createdAt` | Members register themselves; the admin adds and removes |
+| `officials` | `name`, `role`, `phone`, `email`, `createdAt` | Members register themselves; the admin adds and removes |
+| `fixtures` | `match`, `kickoff` (timestamp), `date`, `type`, `venue` | Admin only |
+| `standings` | `team`, `mp`, `w`, `d`, `l`, `gf`, `ga`, `gd`, `points` | Admin only |
+| `gallery` | `url`, `caption`, `createdAt` | Admin only |
+
+## Known limitations
+
+- Gallery photos are added by pasting a link. Uploading from the phone isn't supported yet.
+- The club profile (About page) is edited in the Firebase console, not in the app.
+- Players, officials, fixtures, the table and the gallery currently hold sample data. Replace it with the club's real details.
